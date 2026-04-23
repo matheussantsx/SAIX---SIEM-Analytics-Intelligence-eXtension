@@ -1,0 +1,127 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Static Catalog ──────────────────────────────────────────────────────────
+
+model DataSource {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String
+  category    String // "endpoint" | "network" | "cloud" | "email" | "identity" | "auth"
+
+  environmentSources EnvironmentDataSource[]
+  requiredForRules   RuleRequiredSource[]
+  optionalForRules   RuleOptionalSource[]
+}
+
+model Rule {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String
+  tactic      String // MITRE tactic name, e.g. "Credential Access"
+  tacticId    String // e.g. "TA0006"
+  techniqueId String // e.g. "T1110"
+  technique   String // e.g. "Brute Force"
+  // comma-separated platform slugs: "windows,linux,azure"
+  platforms   String
+  // comma-separated risk priority slugs: "credential_theft,lateral_movement"
+  riskTags    String
+  complexity  Int // 1–5 (implementation complexity)
+  value       Int // 1–5 (detection value / ROI)
+
+  requiredSources RuleRequiredSource[]
+  optionalSources RuleOptionalSource[]
+  recommendations Recommendation[]
+}
+
+model RuleRequiredSource {
+  id           String     @id @default(cuid())
+  ruleId       String
+  dataSourceId String
+  // same groupIndex = OR logic; different groupIndex = AND logic
+  groupIndex   Int        @default(0)
+  rule         Rule       @relation(fields: [ruleId], references: [id])
+  dataSource   DataSource @relation(fields: [dataSourceId], references: [id])
+
+  @@unique([ruleId, dataSourceId])
+}
+
+model RuleOptionalSource {
+  id           String     @id @default(cuid())
+  ruleId       String
+  dataSourceId String
+  rule         Rule       @relation(fields: [ruleId], references: [id])
+  dataSource   DataSource @relation(fields: [dataSourceId], references: [id])
+
+  @@unique([ruleId, dataSourceId])
+}
+
+// ─── Environment (User Profile) ──────────────────────────────────────────────
+
+model Environment {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  siem        String   // e.g. "splunk" | "sentinel" | "elastic" | "qradar"
+  deployModel String   // "cloud" | "on_prem" | "hybrid"
+  // comma-separated platform slugs: "windows,linux,azure"
+  platforms   String
+
+  tools           EnvironmentTool[]
+  dataSources     EnvironmentDataSource[]
+  priorities      EnvironmentPriority[]
+  recommendations Recommendation[]
+}
+
+model EnvironmentTool {
+  id            String      @id @default(cuid())
+  environmentId String
+  category      String // "edr" | "firewall" | "iam" | "email_security" | "proxy" | "cloud_security"
+  name          String // e.g. "CrowdStrike Falcon"
+  environment   Environment @relation(fields: [environmentId], references: [id])
+
+  @@unique([environmentId, category])
+}
+
+model EnvironmentDataSource {
+  id            String      @id @default(cuid())
+  environmentId String
+  dataSourceId  String
+  // "onboarded" | "available" | "unavailable"
+  status        String
+  environment   Environment @relation(fields: [environmentId], references: [id])
+  dataSource    DataSource  @relation(fields: [dataSourceId], references: [id])
+
+  @@unique([environmentId, dataSourceId])
+}
+
+model EnvironmentPriority {
+  id            String      @id @default(cuid())
+  environmentId String
+  priority      String // e.g. "credential_theft" | "phishing" | etc.
+  rank          Int // 1 = highest
+  environment   Environment @relation(fields: [environmentId], references: [id])
+
+  @@unique([environmentId, priority])
+}
+
+// ─── Recommendation Results ───────────────────────────────────────────────────
+
+model Recommendation {
+  id            String      @id @default(cuid())
+  createdAt     DateTime    @default(now())
+  environmentId String
+  ruleId        String
+  score         Int // 0–100
+  status        String // "highly_recommended" | "partially_recommended" | "not_recommended"
+  justification String
+  environment   Environment @relation(fields: [environmentId], references: [id])
+  rule          Rule        @relation(fields: [ruleId], references: [id])
+
+  @@unique([environmentId, ruleId])
+}
